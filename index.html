@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-title" content="Panel">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png">
+<title>Six-Pack Panel</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font:16px system-ui,sans-serif;color:#eee}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#start,#dlg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000c}
+#dlg{display:none;z-index:5}#start{flex-direction:column;gap:14px;text-align:center;padding:20px;z-index:9}
+button,input{font:16px system-ui;padding:8px 12px;border-radius:8px;border:1px solid #555;background:#222;color:#eee}
+#go{font-size:22px;padding:14px 34px;background:#1a5fb4}
+.box{background:#1c1c20;border:1px solid #444;border-radius:12px;padding:16px;max-height:90vh;overflow:auto;max-width:560px;width:90%}
+.box input{width:100%;box-sizing:border-box;margin:4px 0}.bt{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+.g{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;align-items:center}small{color:#999}
+#toast{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#000d;padding:8px 14px;border-radius:8px;display:none;z-index:6}
+</style></head><body>
+<canvas id="c"></canvas><div id="toast"></div><div id="dlg"></div>
+<div id="start"><div style="font-size:26px">Six-Pack Panel</div>
+<div style="max-width:520px;color:#bbb">Mount the phone upright in landscape, screen toward you, back toward the nose. Tap START and allow motion and location access. For training/fun only &mdash; not for navigation.</div>
+<button id="go">START</button><div id="msg" style="color:#fc6"></div></div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),D=Math.PI/180,TAU=2*Math.PI,cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const cv=$('#c'),X=cv.getContext('2d');
+const WH='#f2f2f2',GY='#9a9aa0',MG='#ff3cf0',GN='#1fbf4a',YL='#f4d21a',RD='#e02020',OR='#ffa000',CY='#00e0e0';
+// ---------- settings ----------
+const CAL={bands:[40,85,48,125,125,160,160,0,200],mv:0};
+try{Object.assign(CAL,JSON.parse(localStorage.cal))}catch(e){}
+const saveCal=()=>{try{localStorage.cal=JSON.stringify(CAL)}catch(e){}};
+let pOff=0,bOff=0;try{pOff=+localStorage.pOff||0;bOff=+localStorage.bOff||0}catch(e){}
+// ---------- airports ----------
+const SEED=`KJFK,John F Kennedy Intl,40.6398,-73.7789
+KLGA,LaGuardia,40.7772,-73.8726
+KEWR,Newark Liberty Intl,40.6925,-74.1687
+KTEB,Teterboro,40.8501,-74.0608
+KCDW,Essex County,40.8752,-74.2814
+KHPN,Westchester County,41.0670,-73.7076
+KBOS,Boston Logan Intl,42.3643,-71.0052
+KPVD,T F Green State,41.7240,-71.4283
+KBDL,Bradley Intl,41.9389,-72.6832
+KPWM,Portland Intl Jetport,43.6462,-70.3093
+KBTV,Burlington Intl,44.4720,-73.1533
+KALB,Albany Intl,42.7483,-73.8017
+KBUF,Buffalo Niagara Intl,42.9405,-78.7322
+KROC,Greater Rochester Intl,43.1189,-77.6724
+KSYR,Syracuse Hancock Intl,43.1112,-76.1063
+KPHL,Philadelphia Intl,39.8719,-75.2411
+KPIT,Pittsburgh Intl,40.4915,-80.2329
+KBWI,Baltimore Washington Intl,39.1754,-76.6683
+KDCA,Reagan Washington National,38.8521,-77.0377
+KIAD,Washington Dulles Intl,38.9445,-77.4558
+KRIC,Richmond Intl,37.5052,-77.3197
+KORF,Norfolk Intl,36.8946,-76.2012
+KCLT,Charlotte Douglas Intl,35.2140,-80.9431
+KRDU,Raleigh Durham Intl,35.8776,-78.7875
+KCHS,Charleston Intl,32.8986,-80.0405
+KSAV,Savannah Hilton Head Intl,32.1276,-81.2021
+KATL,Hartsfield Jackson Atlanta Intl,33.6367,-84.4281
+KPDK,Dekalb Peachtree,33.8756,-84.3020
+KJAX,Jacksonville Intl,30.4941,-81.6879
+KMCO,Orlando Intl,28.4294,-81.3090
+KTPA,Tampa Intl,27.9755,-82.5332
+KMIA,Miami Intl,25.7932,-80.2906
+KFXE,Fort Lauderdale Executive,26.1973,-80.1707
+KBHM,Birmingham Shuttlesworth Intl,33.5629,-86.7535
+KBNA,Nashville Intl,36.1245,-86.6782
+KMEM,Memphis Intl,35.0424,-89.9767
+KMSY,Louis Armstrong New Orleans Intl,29.9934,-90.2580
+KSDF,Louisville Muhammad Ali Intl,38.1744,-85.7360
+KCVG,Cincinnati Northern Kentucky Intl,39.0488,-84.6678
+KCMH,John Glenn Columbus Intl,39.9980,-82.8919
+KCLE,Cleveland Hopkins Intl,41.4117,-81.8498
+KIND,Indianapolis Intl,39.7173,-86.2944
+KDTW,Detroit Metropolitan Wayne County,42.2124,-83.3534
+KORD,Chicago O'Hare Intl,41.9786,-87.9048
+KMDW,Chicago Midway Intl,41.7860,-87.7524
+KMKE,General Mitchell Intl,42.9472,-87.8966
+KOSH,Wittman Regional,43.9844,-88.5570
+KMSP,Minneapolis Saint Paul Intl,44.8820,-93.2218
+KSTL,St Louis Lambert Intl,38.7487,-90.3700
+KSUS,Spirit of St Louis,38.6621,-90.6520
+KMCI,Kansas City Intl,39.2976,-94.7139
+KOKC,Will Rogers World,35.3931,-97.6007
+KDFW,Dallas Fort Worth Intl,32.8969,-97.0380
+KIAH,George Bush Intercontinental,29.9844,-95.3414
+KHOU,William P Hobby,29.6454,-95.2789
+KAUS,Austin Bergstrom Intl,30.1945,-97.6699
+KSAT,San Antonio Intl,29.5337,-98.4698
+KELP,El Paso Intl,31.8072,-106.3780
+KABQ,Albuquerque Intl Sunport,35.0402,-106.6090
+KDEN,Denver Intl,39.8617,-104.6731
+KAPA,Centennial,39.5701,-104.8493
+KBJC,Rocky Mountain Metropolitan,39.9088,-105.1172
+KSLC,Salt Lake City Intl,40.7884,-111.9778
+KPHX,Phoenix Sky Harbor Intl,33.4343,-112.0116
+KSDL,Scottsdale,33.6229,-111.9105
+KTUS,Tucson Intl,32.1161,-110.9410
+KLAS,Harry Reid Intl,36.0840,-115.1537
+KRNO,Reno Tahoe Intl,39.4991,-119.7681
+KBOI,Boise Air Terminal,43.5644,-116.2228
+KGEG,Spokane Intl,47.6199,-117.5339
+KLAX,Los Angeles Intl,33.9425,-118.4081
+KBUR,Hollywood Burbank,34.2007,-118.3590
+KVNY,Van Nuys,34.2098,-118.4900
+KSMO,Santa Monica Municipal,34.0158,-118.4513
+KSNA,John Wayne Orange County,33.6757,-117.8683
+KFUL,Fullerton Municipal,33.8720,-117.9800
+KPSP,Palm Springs Intl,33.8297,-116.5070
+KCRQ,McClellan Palomar,33.1283,-117.2800
+KMYF,Montgomery Gibbs Executive,32.8157,-117.1400
+KSAN,San Diego Intl,32.7336,-117.1897
+KSBA,Santa Barbara Municipal,34.4262,-119.8400
+KMRY,Monterey Regional,36.5870,-121.8430
+KSFO,San Francisco Intl,37.6189,-122.3750
+KOAK,Metropolitan Oakland Intl,37.7213,-122.2208
+KSJC,Norman Y Mineta San Jose Intl,37.3626,-121.9290
+KSQL,San Carlos,37.5119,-122.2494
+KPAO,Palo Alto,37.4611,-122.1150
+KRHV,Reid Hillview,37.3329,-121.8190
+KHWD,Hayward Executive,37.6592,-122.1217
+KCCR,Buchanan Field,37.9897,-122.0569
+KSMF,Sacramento Intl,38.6954,-121.5908
+KPDX,Portland Intl,45.5887,-122.5975
+KHIO,Portland Hillsboro,45.5404,-122.9500
+KTTD,Portland Troutdale,45.5494,-122.4012
+KUAO,Aurora State,45.2471,-122.7690
+KSEA,Seattle Tacoma Intl,47.4490,-122.3093
+KBFI,Boeing Field King County Intl,47.5300,-122.3020
+KRNT,Renton Municipal,47.4931,-122.2157
+KPAE,Snohomish County Paine Field,47.9063,-122.2816
+KPWT,Bremerton National,47.4902,-122.7650
+KOLM,Olympia Regional,46.9694,-122.9025
+PANC,Ted Stevens Anchorage Intl,61.1744,-149.9964
+PHNL,Daniel K Inouye Intl,21.3187,-157.9225`;
+let AP=[],APM={};
+function setAP(list){AP=list;APM={};for(const a of AP)APM[a[0]]=a}
+try{const s=localStorage.ap;setAP(s?JSON.parse(s):SEED.split('\n').map(l=>{const p=l.split(',');const n=p.length;return[p[0],p.slice(1,n-2).join(','),+p[n-2],+p[n-1]]}))}catch(e){setAP(SEED.split('\n').map(l=>{const p=l.split(',');return[p[0],p[1],+p[2],+p[3]]}))}
+function csv(l){const o=[];let s='',q=0;for(let i=0;i<l.length;i++){const ch=l[i];if(q&&ch=='"'&&l[i+1]=='"'){s+='"';i++}else if(ch=='"')q=!q;else if(ch==','&&!q){o.push(s);s=''}else s+=ch}o.push(s);return o}
+function importCSV(txt){const L=txt.split(/\r?\n/),h=csv(L[0]).map(s=>s.toLowerCase()),ix=n=>h.indexOf(n),
+ I=ix('ident'),T=ix('type'),N=ix('name'),A=ix('latitude_deg'),O=ix('longitude_deg'),C=ix('iso_country'),Lc=ix('local_code'),out=[];
+ if(I<0||A<0||O<0)return 0;const skip=['closed','heliport','seaplane_base','balloonport'];
+ for(let i=1;i<L.length;i++){if(!L[i])continue;const f=csv(L[i]);if(C>=0&&f[C]!=='US')continue;if(T>=0&&skip.includes(f[T]))continue;
+  const la=+f[A],lo=+f[O];if(isNaN(la)||isNaN(lo))continue;out.push([f[I].toUpperCase(),f[N]||'',la,lo]);
+  if(Lc>=0&&f[Lc]&&f[Lc]!==f[I]&&!APM[f[Lc]])out.push([f[Lc].toUpperCase(),f[N]||'',la,lo])}
+ if(out.length){setAP(out);try{localStorage.ap=JSON.stringify(out)}catch(e){return -1}}return out.length}
+function resolve(s){s=s.trim();if(!s)return null;
+ const m=s.match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
+ if(m){const la=+m[1],lo=+m[2];return Math.abs(la)<=90&&Math.abs(lo)<=180?{id:la.toFixed(3)+','+lo.toFixed(3),lat:la,lon:lo}:null}
+ let t=s.split(/\s+/)[0].toUpperCase();let a=APM[t]||(t.length==3&&APM['K'+t]);return a?{id:a[0],lat:a[2],lon:a[3]}:null}
+// ---------- geo ----------
+const RN=3440.065;
+const dist=(a,b,c,d)=>{const p=a*D,q=c*D,x=Math.sin((q-p)/2)**2+Math.cos(p)*Math.cos(q)*Math.sin((d-b)*D/2)**2;return 2*RN*Math.asin(Math.min(1,Math.sqrt(x)))};
+const brg=(a,b,c,d)=>{const p=a*D,q=c*D,l=(d-b)*D;return(Math.atan2(Math.sin(l)*Math.cos(q),Math.cos(p)*Math.sin(q)-Math.sin(p)*Math.cos(q)*Math.cos(l))/D+360)%360};
+const xte=(a,b,c,d,e,f)=>Math.asin(Math.sin(dist(a,b,e,f)/RN)*Math.sin((brg(a,b,e,f)-brg(a,b,c,d))*D))*RN;
+// ---------- state ----------
+const S={pitch:0,bank:0,hdg:0,turn:0,slip:0,gs:0,trk:NaN,lat:0,lon:0,alt:0,vs:0,fixT:0,motion:0,
+ fix(){return Date.now()-this.fixT<5000}};
+let leg={from:null,to:null,pend:false};
+function nav(){const t=leg.to,f=leg.from;if(!t||!f)return null;const b=brg(f.lat,f.lon,t.lat,t.lon),dtk=((b-CAL.mv)%360+360)%360;
+ if(!S.fix())return{dtk,d:NaN,x:0,to:1,fs:5,ok:0};
+ const d=dist(S.lat,S.lon,t.lat,t.lon),x=xte(f.lat,f.lon,t.lat,t.lon,S.lat,S.lon),bt=brg(S.lat,S.lon,t.lat,t.lon);
+ return{dtk,d,x,to:Math.cos((bt-b)*D)>=0,fs:d>30?5:1,ok:1}}
+// ---------- attitude filter (complementary, centripetal-compensated) ----------
+const KP=.6,KI=.003,KYAW=.15,GB=.25;
+let q=[1,0,0,0],R=[1,0,0,0,1,0,0,0,1],accF=[0,0,9.8],slipA=[0,0,9.8],bias=[0,0,0],finit=false,hdgRef=null,tPrev=0,rawP=0,rawB=0,gotAtt=false;
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const land270=()=>{const a=(screen.orientation&&screen.orientation.angle!=null)?screen.orientation.angle:(window.orientation??90);return a===270||a===-90};
+function qR(){const[w,x,y,z]=q;R=[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y),2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x),2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]}
+function r2q(m){const t=m[0]+m[4]+m[8];let w,x,y,z,s;
+ if(t>0){s=Math.sqrt(t+1)*2;w=s/4;x=(m[7]-m[5])/s;y=(m[2]-m[6])/s;z=(m[3]-m[1])/s}
+ else if(m[0]>m[4]&&m[0]>m[8]){s=Math.sqrt(1+m[0]-m[4]-m[8])*2;w=(m[7]-m[5])/s;x=s/4;y=(m[1]+m[3])/s;z=(m[2]+m[6])/s}
+ else if(m[4]>m[8]){s=Math.sqrt(1+m[4]-m[0]-m[8])*2;w=(m[2]-m[6])/s;x=(m[1]+m[3])/s;y=s/4;z=(m[5]+m[7])/s}
+ else{s=Math.sqrt(1+m[8]-m[0]-m[4])*2;w=(m[3]-m[1])/s;x=(m[2]+m[6])/s;y=(m[5]+m[7])/s;z=s/4}
+ q=[w,x,y,z]}
+function initF(a,h){const n=Math.hypot(...a);if(n<3)return false;const U=a.map(v=>v/n),d=-U[2];
+ let F=[-d*U[0],-d*U[1],-1-d*U[2]];const fl=Math.hypot(...F);if(fl<.2)return false;F=F.map(v=>v/fl);
+ const Rt=cross(F,U),c=Math.cos(h),s=Math.sin(h),N=F.map((v,i)=>c*v-s*Rt[i]),E=F.map((v,i)=>s*v+c*Rt[i]);
+ r2q([...E,...N,...U]);qR();return true}
+function step(g,dt){
+ let[ax,ay,az]=accF;const v=(S.fix()&&S.gs>25)?S.gs*.5144:0;
+ if(v>0){const ac=v*-(R[6]*g[0]+R[7]*g[1]+R[8]*g[2]);let fE=-R[2],fN=-R[5];const h=Math.hypot(fE,fN);
+  if(h>.2){fE/=h;fN/=h;const rE=fN*ac,rN=-fE*ac;ax-=R[0]*rE+R[3]*rN;ay-=R[1]*rE+R[4]*rN;az-=R[2]*rE+R[5]*rN}}
+ const mag=Math.hypot(ax,ay,az);let e=[0,0,0],w=0;
+ if(mag>1){w=cl(1-Math.abs(mag/9.81-1)/GB,0,1);const nx=ax/mag,ny=ay/mag,nz=az/mag;
+  e=[ny*R[8]-nz*R[7],nz*R[6]-nx*R[8],nx*R[7]-ny*R[6]]}
+ for(let i=0;i<3;i++)bias[i]=cl(bias[i]+KI*w*e[i]*dt,-.05,.05);
+ const o=[0,1,2].map(i=>g[i]+KP*w*e[i]+bias[i]);
+ if(hdgRef!=null){let err=hdgRef-Math.atan2(-R[2],-R[5]);while(err>Math.PI)err-=TAU;while(err<-Math.PI)err+=TAU;
+  const wz=-KYAW*err;o[0]+=R[6]*wz;o[1]+=R[7]*wz;o[2]+=R[8]*wz}
+ const[qw,qx,qy,qz]=q,h2=.5*dt;
+ q=[qw+h2*(-qx*o[0]-qy*o[1]-qz*o[2]),qx+h2*(qw*o[0]+qy*o[2]-qz*o[1]),qy+h2*(qw*o[1]-qx*o[2]+qz*o[0]),qz+h2*(qw*o[2]+qx*o[1]-qy*o[0])];
+ const n=Math.hypot(...q);q=q.map(v=>v/n);qR();att()}
+function att(){const l=land270(),up=[l?-1:1,0,0],rt=[0,l?1:-1,0],fw=[0,0,-1],w=(i,v)=>R[3*i]*v[0]+R[3*i+1]*v[1]+R[3*i+2]*v[2];
+ const fE=w(0,fw),fN=w(1,fw),fU=w(2,fw),uU=w(2,up),rU=w(2,rt);
+ rawP=Math.asin(cl(fU,-1,1))/D;rawB=Math.atan2(-rU,uU)/D;const h=(Math.atan2(fE,fN)/D+360)%360,a=.25,dA=(x,y)=>((x-y+540)%360+360)%360-180;
+ if(!gotAtt){S.pitch=rawP-pOff;S.bank=rawB-bOff;S.hdg=h;gotAtt=true}
+ else{S.pitch+=a*(rawP-pOff-S.pitch);S.bank+=a*dA(rawB-bOff,S.bank);S.hdg=(S.hdg+a*dA(h,S.hdg)+360)%360}}
+function onMotion(e){const t=e.timeStamp/1000,dt=cl(t-tPrev,0,.2);tPrev=t;const ag=e.accelerationIncludingGravity;if(!dt||!ag||ag.x==null)return;
+ S.motion=1;const sg=IOS?-1:1,a=[ag.x*sg,ag.y*sg,ag.z*sg],k=dt/(.15+dt),k2=dt/(1.5+dt);
+ for(let i=0;i<3;i++){accF[i]+=k*(a[i]-accF[i]);slipA[i]+=k2*(a[i]-slipA[i])}
+ const rr=e.rotationRate||{},g=[(rr.beta||0)*D,(rr.gamma||0)*D,(rr.alpha||0)*D];
+ if(!finit){if(hdgRef==null||!initF(accF,hdgRef))return;finit=true}
+ let tr=-(R[6]*g[0]+R[7]*g[1]+R[8]*g[2])/D;if(Math.abs(tr)<.4)tr=0;S.turn+=(tr-S.turn)*dt/(1+dt);
+ const rt=[0,land270()?1:-1,0],m=Math.hypot(...slipA)||1;S.slip=-(slipA[1]*rt[1])/m;
+ step(g,dt)}
+function onOrient(e){if(e.webkitCompassHeading!=null){hdgRef=e.webkitCompassHeading*D;return}
+ if(e.type==='deviceorientation'&&!e.absolute)return;if(e.alpha==null)return;
+ const A=e.alpha*D,B=e.beta*D,G=e.gamma*D,cA=Math.cos(A),sA=Math.sin(A),cB=Math.cos(B),sB=Math.sin(B),cG=Math.cos(G),sG=Math.sin(G);
+ const r02=cA*sG+sA*sB*cG,r12=sA*sG-cA*sB*cG;hdgRef=Math.atan2(-r02,-r12)}
+let lastA=null,lastT=0;
+function onPos(p){const c=p.coords;S.lat=c.latitude;S.lon=c.longitude;S.fixT=Date.now();S.gs=(c.speed||0)*1.94384;
+ if(c.heading!=null&&!isNaN(c.heading)&&S.gs>2)S.trk=((c.heading-CAL.mv)%360+360)%360;
+ const alt=(c.altitude||0)*3.28084,t=p.timestamp;if(lastA!=null&&t>lastT)S.vs+=((alt-lastA)/((t-lastT)/1000)*60-S.vs)*.2;lastA=alt;lastT=t;S.alt=alt;
+ if(leg.pend){leg.from={id:'PPOS',lat:S.lat,lon:S.lon};leg.pend=false}}
+// ---------- drawing helpers (unit radius) ----------
+const ln=(a,b,c,d,w,col)=>{X.strokeStyle=col;X.lineWidth=w;X.beginPath();X.moveTo(a,b);X.lineTo(c,d);X.stroke()};
+const tk=(ang,r0,len,w,col)=>{X.save();X.rotate(ang*D);ln(0,-r0,0,-r0+len,w,col);X.restore()};
+const tx=(s,x,y,sz,col=WH,al='center')=>{X.font=`500 ${sz}px system-ui,sans-serif`;X.fillStyle=col;X.textAlign=al;X.textBaseline='middle';X.fillText(s,x,y)};
+const lb=(s,ang,r,sz,col)=>tx(s,r*Math.sin(ang*D),-r*Math.cos(ang*D),sz,col);
+const arcs=(r,a0,a1,col,w)=>{X.strokeStyle=col;X.lineWidth=w;X.beginPath();X.arc(0,0,r,(a0-90)*D,(a1-90)*D);X.stroke()};
+const circ=(x,y,r,f)=>{X.beginPath();X.arc(x,y,r,0,TAU);X.fillStyle=f;X.fill()};
+function rr(x,y,w,h,r,f){X.beginPath();X.moveTo(x+r,y);X.arcTo(x+w,y,x+w,y+h,r);X.arcTo(x+w,y+h,x,y+h,r);X.arcTo(x,y+h,x,y,r);X.arcTo(x,y,x+w,y,r);X.closePath();X.fillStyle=f;X.fill()}
+function rg(x,y,r0,x1,y1,r1,c0,c1){const g=X.createRadialGradient(x,y,r0,x1,y1,r1);g.addColorStop(0,c0);g.addColorStop(1,c1);return g}
+function ndl(a,len,tail,w,col){const P=()=>{X.beginPath();X.moveTo(0,-len);X.lineTo(w,tail);X.lineTo(-w,tail);X.closePath()};
+ X.save();X.translate(.015,.025);X.rotate(a*D);P();X.fillStyle='rgba(0,0,0,.45)';X.fill();X.restore();
+ X.save();X.rotate(a*D);P();X.fillStyle=col;X.fill();X.strokeStyle='rgba(0,0,0,.35)';X.lineWidth=.004;X.stroke();X.restore()}
+const hub=r=>{circ(0,0,r,rg(-r*.35,-r*.35,0,-r*.35,-r*.35,r*1.5,'#e8e8ee','#1a1a1e'));X.strokeStyle='#000';X.lineWidth=r*.12;X.stroke()};
+const title=(a,b)=>{tx(a,0,-.3,.075,GY);if(b)tx(b,0,.34,.07,GY)};
+// ---------- instruments ----------
+function asi(){const b=CAL.bands,mn=b[7],mx=Math.max(b[8],mn+10),A=v=>(cl(v,mn,mx)-mn)/(mx-mn)*340;
+ if(b[3]>b[2])arcs(.8,A(b[2]),A(b[3]),GN,.04);if(b[1]>b[0])arcs(.745,A(b[0]),A(b[1]),WH,.03);if(b[5]>b[4])arcs(.8,A(b[4]),A(b[5]),YL,.04);
+ if(b[6]>mn&&b[6]<mx)tk(A(b[6]),.92,.12,.035,RD);
+ const sp=mx-mn,mj=sp<=100?10:sp<=250?20:sp<=500?50:100,mi=mj/2;
+ for(let v=Math.ceil(mn/mi)*mi;v<=mx+.001;v+=mi){const M=Math.abs(v/mj-Math.round(v/mj))<.001;tk(A(v),.92,M?.08:.045,M?.025:.012,WH);if(M)lb(''+Math.round(v),A(v),.6,.13)}
+ title('AIRSPEED','KNOTS');tx('GPS GS',0,.45,.055,GY);ndl(A(S.gs),.78,.12,.03,WH);hub(.06)}
+const SKY=(g=>{g.addColorStop(0,'#184e9c');g.addColorStop(1,'#67aeea');return g})(X.createLinearGradient(0,-2.2,0,0));
+const GRD=(g=>{g.addColorStop(0,'#9c6c3c');g.addColorStop(1,'#45280f');return g})(X.createLinearGradient(0,0,0,2.2));
+function ai(){X.save();X.beginPath();X.arc(0,0,.925,0,TAU);X.clip();X.rotate(-S.bank*D);const off=S.pitch*.036;
+ X.save();X.translate(0,off);X.fillStyle=SKY;X.fillRect(-3,-3,6,3);X.fillStyle=GRD;X.fillRect(-3,0,6,3);ln(-3,0,3,0,.014,WH);X.restore();
+ for(let d=-30;d<=30;d+=5){if(!d)continue;const y=off-d*.036,h=d%10?.11:.22;ln(-h,y,h,y,.012,WH);if(!(d%10)){tx(''+Math.abs(d),-h-.09,y,.07);tx(''+Math.abs(d),h+.09,y,.07)}}
+ for(const a of[-60,-45,-30,-20,-10,10,20,30,45,60])tk(a,.9,Math.abs(a)%30?.05:.09,.014,WH);
+ X.beginPath();X.moveTo(0,-.9);X.lineTo(-.04,-.97);X.lineTo(.04,-.97);X.closePath();X.fillStyle=WH;X.fill();X.restore();
+ X.beginPath();X.moveTo(0,-.84);X.lineTo(-.045,-.75);X.lineTo(.045,-.75);X.closePath();X.fillStyle=OR;X.fill();
+ for(const[w,c]of[[.07,'#000'],[.045,OR]]){for(const s of[-1,1]){ln(s*.5,0,s*.17,0,w,c);ln(s*.17,0,s*.17,.07,w,c)}}
+ circ(0,0,.03,OR)}
+function alt(){for(let i=0;i<50;i++){const M=i%5==0;tk(i*7.2,.9,M?.1:.05,M?.025:.012,WH)}
+ for(let d=0;d<10;d++)lb(''+d,d*36,.68,.15);title('ALT','100 FT PER REV');
+ rr(.2,-.09,.4,.18,.02,'#000');X.strokeStyle='#888';X.lineWidth=.012;X.strokeRect(.2,-.09,.4,.18);tx('GPS',.4,0,.1);
+ const a=S.alt,m=(v)=>(((a%v)+v)%v)/v*360;ndl(m(1e5),.42,0,.045,'#bbb');ndl(m(1e4),.55,.06,.05,WH);ndl(m(1e3),.84,.12,.022,WH);hub(.05)}
+function tc(){for(const a of[-110,-90,90,110])tk(a,.84,.1,.025,WH);lb('L',-90,.64,.12);lb('R',90,.64,.12);
+ tx('2 MIN',0,-.5,.08);tx('TURN COORDINATOR',0,-.4,.055,GY);tx('NO PITCH INFORMATION',0,.36,.045,GY);
+ X.save();X.rotate(cl(S.turn/3,-1.5,1.5)*20*D);ln(-.66,0,.66,0,.05,WH);ln(0,0,0,-.22,.03,WH);circ(0,0,.09,WH);X.fillRect(-.05,-.04,.1,.08);X.restore();
+ rr(-.42,.5,.84,.2,.1,'#e4e4da');ln(-.095,.5,-.095,.7,.012,'#000');ln(.095,.5,.095,.7,.012,'#000');
+ const bx=cl(S.slip/.35,-1.3,1.3)*.3;circ(bx,.6,.085,rg(bx-.03,.565,0,bx-.03,.565,.12,'#8a8a90','#040404'));
+ const g=X.createLinearGradient(0,.5,0,.7);g.addColorStop(0,'rgba(255,255,255,.45)');g.addColorStop(.35,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(0,0,0,.3)');rr(-.42,.5,.84,.2,.1,g)}
+function vsi(){const A=v=>-90+cl(v,-2000,2000)/2000*165;
+ for(let v=-2000;v<=2000;v+=100){const M=v%500==0;tk(A(v),.9,M?.1:.05,M?.025:.012,WH);if(M)lb({0:'0',500:'5',1000:'10',1500:'15',2000:'20'}[Math.abs(v)],A(v),.7,.12)}
+ tx('UP',-.38,-.3,.08);tx('DN',-.38,.3,.08);tx('VERTICAL SPEED',.08,-.18,.065,GY);tx('100 FT PER MIN',.08,.2,.055,GY);ndl(A(S.vs),.78,.1,.028,WH);hub(.06)}
+const d3=v=>{if(v==null||isNaN(v))return'---°';let n=Math.round(v)%360;if(n<0)n+=360;if(!n)n=360;return String(n).padStart(3,'0')+'°'};
+function hsi(){const n=nav(),ro=.84;X.save();X.rotate(-S.hdg*D);X.strokeStyle='#777';X.lineWidth=.01;X.beginPath();X.arc(0,0,ro,0,TAU);X.stroke();
+ for(let i=0;i<72;i++){const t=i%2==0;tk(i*5,ro,t?.07:.04,t?.016:.01,WH)}
+ for(let k=0;k<12;k++){X.save();X.rotate(k*30*D);tx(k%3?''+k*3:'NESW'[k/3],0,-.64,k%3?.13:.16);X.restore()}
+ if(n){X.save();X.rotate(n.dtk*D);const dots=n.ok?cl(n.x/n.fs*2,-2.4,2.4):0,dx=-dots*.16;
+  X.beginPath();X.moveTo(0,-.8);X.lineTo(.07,-.62);X.lineTo(-.07,-.62);X.closePath();X.fillStyle=MG;X.fill();
+  ln(0,-.62,0,-.45,.035,MG);ln(0,.45,0,.8,.035,MG);for(const i of[-2,-1,1,2]){X.strokeStyle=WH;X.lineWidth=.012;X.beginPath();X.arc(i*.16,0,.022,0,TAU);X.stroke()}
+  if(n.ok)ln(dx,-.45,dx,.45,.05,MG);X.beginPath();if(n.to){X.moveTo(0,-.38);X.lineTo(-.05,-.28);X.lineTo(.05,-.28)}else{X.moveTo(0,.38);X.lineTo(-.05,.28);X.lineTo(.05,.28)}X.closePath();X.fillStyle=WH;X.fill();X.restore()}
+ X.restore();
+ X.beginPath();X.moveTo(0,-.845);X.lineTo(-.045,-.925);X.lineTo(.045,-.925);X.closePath();X.fillStyle=WH;X.fill();
+ if(!isNaN(S.trk)&&S.gs>2){X.save();X.rotate((S.trk-S.hdg)*D);X.beginPath();X.moveTo(0,-ro);X.lineTo(-.035,-ro-.06);X.lineTo(.035,-ro-.06);X.closePath();X.fillStyle=CY;X.fill();X.restore()}
+ ln(0,-.17,0,.17,.035,WH);ln(-.18,0,.18,0,.035,WH);ln(-.07,.15,.07,.15,.035,WH)}
+function hsiText(c){const n=nav(),rL=c.cx-c.r-c.x0,rR=c.x1-(c.cx+c.r),fs=Math.max(c.r*.07,Math.min(c.r*.17,Math.max(rL,rR)/5.5)),xl=c.x0+rL/2,xr=c.x1-rR/2,y=[c.cy-c.r*.55,c.cy,c.cy+c.r*.55];
+ const F=(x,yy,l,v,col)=>{tx(l,x,yy-fs*.95,fs*.6,GY);tx(v,x,yy+fs*.15,fs,col)};
+ const d=n?n.d:NaN,ete=!isNaN(d)&&S.gs>5?Math.round(d/S.gs*60):-1;
+ F(xl,y[0],'DTK',n?d3(n.dtk):'---°',MG);F(xl,y[1],'DIS NM',isNaN(d)?'---':d.toFixed(1),MG);F(xl,y[2],'ETE',ete>=0?Math.floor(ete/60)+':'+String(ete%60).padStart(2,'0'):'--:--',MG);
+ F(xr,y[0],'HDG',d3(S.hdg),WH);F(xr,y[1],'GS KT',''+Math.round(S.gs),WH);F(xr,y[2],'TRK',S.gs>2?d3(S.trk):'---°',CY);
+ const p=c.r*.06;if(leg.to){tx('TO  '+leg.to.id,c.x0+p,c.y0+fs*1.1,fs*.95,MG,'left');
+  tx(n&&n.ok?`XTK ${Math.abs(n.x).toFixed(1)} NM ${n.x>=0?'R':'L'}   CDI ${n.fs} NM`:(S.fix()?'':'WAITING FOR GPS'),c.x0+p,c.y1-fs*.8,fs*.6,n&&n.ok?GY:YL,'left')}
+ else{tx('NO ACTIVE LEG',c.x0+p,c.y0+fs*1.1,fs*.8,GY,'left');tx('TAP HSI TO SET COURSE',c.x0+p,c.y1-fs*.8,fs*.6,GY,'left')}}
+function aiText(c){const rL=c.cx-c.r-c.x0;if(rL<c.r*.35)return;const s=Math.min(c.r*.1,rL/9),xl=c.x0+rL*.08,xr=c.x1-rL*.08,y=c.cy-s*2.2;
+ tx('GPS',xl,y,s*.8,GY,'left');tx(S.fix()?'FIX OK':'NO FIX',xl,y+s*1.4,s,S.fix()?GN:RD,'left');
+ tx('MAG VAR',xr,y,s*.8,GY,'right');tx(Math.abs(CAL.mv).toFixed(1)+'°'+(CAL.mv>=0?'E':'W'),xr,y+s*1.4,s,WH,'right');
+ tx('ATT FILTER',xr,y+s*2.9,s*.8,GY,'right');tx('COMPLEMENTARY',xr,y+s*4.1,s*.8,GN,'right');
+ if(!S.motion)tx('NO MOTION DATA',xl,y+s*2.9,s*.8,YL,'left')}
+// ---------- layers & layout ----------
+let W,H,DPR,cells=[],bg,fg;
+function layers(){const w=W*DPR,h=H*DPR;bg=document.createElement('canvas');fg=document.createElement('canvas');bg.width=fg.width=w;bg.height=fg.height=h;
+ const B=bg.getContext('2d'),b=Math.max(4,Math.round(3*DPR)),n=b*4,t=document.createElement('canvas');t.width=t.height=n;const T=t.getContext('2d');
+ for(let i=0;i<4;i++)for(let j=0;j<4;j++){const x=i*b,y=j*b,hz=(i+j)%4<2,g=hz?T.createLinearGradient(x,y,x,y+b):T.createLinearGradient(x,y,x+b,y);
+  g.addColorStop(0,'#07070a');g.addColorStop(.5,hz?'#3a3b42':'#2a2b30');g.addColorStop(1,'#07070a');T.fillStyle=g;T.fillRect(x,y,b,b)}
+ B.fillStyle=B.createPattern(t,'repeat');B.fillRect(0,0,w,h);
+ let g=B.createLinearGradient(0,0,w,h);g.addColorStop(0,'rgba(255,255,255,.19)');g.addColorStop(.35,'rgba(255,255,255,0)');g.addColorStop(.62,'rgba(255,255,255,.11)');g.addColorStop(1,'rgba(255,255,255,0)');B.fillStyle=g;B.fillRect(0,0,w,h);
+ g=B.createRadialGradient(w/2,h/2,0,w/2,h/2,Math.max(w,h)*.7);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.5,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.72)');B.fillStyle=g;B.fillRect(0,0,w,h);
+ B.scale(DPR,DPR);const F=fg.getContext('2d');F.scale(DPR,DPR);
+ for(const c of cells){const{cx,cy,r}=c;B.save();B.translate(cx,cy);B.scale(r,r);
+  let g=B.createRadialGradient(.03,.07,0,.03,.07,1.18);g.addColorStop(0,'rgba(0,0,0,.78)');g.addColorStop(.85,'rgba(0,0,0,.78)');g.addColorStop(1,'rgba(0,0,0,0)');B.fillStyle=g;B.beginPath();B.arc(0,0,1.25,0,TAU);B.fill();
+  for(let i=0;i<4;i++){const sx=(i%2?1:-1)*.93,sy=(i<2?-1:1)*.93,s=.048;B.beginPath();B.arc(sx,sy,s,0,TAU);let q=B.createRadialGradient(sx-s*.3,sy-s*.3,0,sx-s*.3,sy-s*.3,s*1.5);q.addColorStop(0,'#dcdce2');q.addColorStop(1,'#26262b');B.fillStyle=q;B.fill();
+   B.save();B.translate(sx,sy);B.rotate((20+i*41)*D);B.strokeStyle='#0e0e10';B.lineWidth=s*.28;B.beginPath();B.moveTo(-s*.7,0);B.lineTo(s*.7,0);B.stroke();B.restore()}
+  const cs=['#55565c','#1d1d21','#2b2b30','#5c5d63','#9b9ca3','#d2d3d9','#8d8e95','#3a3a3f','#55565c'];
+  g=B.createConicGradient?B.createConicGradient(0,0,0):B.createLinearGradient(-1,-1,1,1);cs.forEach((c,i)=>g.addColorStop(i/8,c));B.fillStyle=g;B.beginPath();B.arc(0,0,1,0,TAU);B.fill();
+  g=B.createLinearGradient(-1,-1,1,1);g.addColorStop(0,'#e4e4ea');g.addColorStop(1,'#0a0a0c');B.strokeStyle=g;B.lineWidth=.03;B.beginPath();B.arc(0,0,.935,0,TAU);B.stroke();
+  g=B.createRadialGradient(-.2,-.25,0,-.2,-.25,1.1);g.addColorStop(0,'#1c1c20');g.addColorStop(1,'#040405');B.fillStyle=g;B.beginPath();B.arc(0,0,.925,0,TAU);B.fill();B.restore();
+  F.save();F.translate(cx,cy);F.scale(r,r);g=F.createRadialGradient(0,0,0,0,0,.93);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.78,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.69)');F.fillStyle=g;F.beginPath();F.arc(0,0,.93,0,TAU);F.fill();F.restore()}}
+function resize(){DPR=window.devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;
+ const h2=H/2,side=Math.min(h2,W/3),xs=[0,side,W-side,W];cells=[];
+ for(let i=0;i<6;i++){const c=i%3,r=i/3|0,x0=xs[c],x1=xs[c+1],y0=r*h2;cells.push({x0,x1,y0,y1:y0+h2,cx:(x0+x1)/2,cy:y0+h2/2,r:Math.min(x1-x0,h2)/2*.96})}
+ layers()}
+function draw(){X.setTransform(1,0,0,1,0,0);X.drawImage(bg,0,0);X.setTransform(DPR,0,0,DPR,0,0);
+ const f=[asi,ai,alt,tc,hsi,vsi];cells.forEach((c,i)=>{X.save();X.translate(c.cx,c.cy);X.scale(c.r,c.r);f[i]();X.restore()});
+ X.save();X.setTransform(1,0,0,1,0,0);X.drawImage(fg,0,0);X.restore();hsiText(cells[4]);aiText(cells[1]);requestAnimationFrame(draw)}
+// ---------- dialogs & input ----------
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t.h);t.h=setTimeout(()=>t.style.display='none',2500)}
+function modal(html,btns){const d=$('#dlg');d.innerHTML=`<div class="box">${html}<div class="bt">${btns.map((b,i)=>`<button data-i="${i}">${b[0]}</button>`).join('')}</div></div>`;d.style.display='flex';
+ d.querySelectorAll('button[data-i]').forEach(b=>b.onclick=()=>{const k=btns[b.dataset.i][1];if(!k||k()!==false)d.style.display='none'})}
+function navDlg(){modal(`<b>Set HSI course</b><br><small>Airport ident (KSFO or SFO) or decimal lat,lon (west/south negative). FROM blank = Direct-To from present position.</small>
+ <input id="nf" placeholder="FROM (optional)" list="al" autocomplete="off"><input id="nt" placeholder="TO (required)" list="al" autocomplete="off" value="${leg.to?leg.to.id:''}"><datalist id="al"></datalist>
+ <small>Airports loaded: ${AP.length}. Import the full OurAirports airports.csv:</small><input type="file" id="fi" accept=".csv,text/csv">`,
+ [['ACTIVATE',()=>{const t=resolve($('#nt').value),ft=$('#nf').value,f=ft.trim()?resolve(ft):null;
+  if(!t){toast('Unknown TO point');return false}if(ft.trim()&&!f){toast('Unknown FROM point');return false}
+  leg.to=t;if(f){leg.from=f;leg.pend=false}else if(S.fix()){leg.from={id:'PPOS',lat:S.lat,lon:S.lon};leg.pend=false}else{leg.from=null;leg.pend=true}}],
+  ['CLEAR',()=>{leg={from:null,to:null,pend:false}}],['Cancel']]);
+ const dl=$('#al'),sug=e=>{const v=e.target.value.toUpperCase().trim();if(v.length<2){dl.innerHTML='';return}let o='',n=0;
+  for(const a of AP){if(a[0].startsWith(v)||a[1].toUpperCase().includes(v)){o+=`<option value="${a[0]}">${a[1].replace(/</g,'')}</option>`;if(++n>=25)break}}dl.innerHTML=o};
+ $('#nf').oninput=sug;$('#nt').oninput=sug;
+ $('#fi').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{const n=importCSV(t);toast(n>0?`Imported ${n} US airports`:n<0?'Too large to store':'Not an OurAirports CSV')})}}
+function setDlg(){const L=['White start','White end','Green start','Green end','Yellow start','Yellow end','Red line (0=off)','Scale min','Scale max'];
+ modal(`<b>Airspeed bands &amp; settings</b><br><small>Knots. Scale starts at 12 o'clock. Band with start &ge; end is hidden.</small><div class="g">${L.map((l,i)=>`<small>${l}</small><input id="b${i}" type="number" step="any" value="${CAL.bands[i]}"><span></span>`).join('')}</div>
+ <small>Magnetic variation (deg, east +, west &minus;). Browsers have no magnetic model, so enter yours:</small><input id="mv" type="number" step="any" value="${CAL.mv}">`,
+ [['SET',()=>{const v=[...Array(9)].map((_,i)=>parseFloat($('#b'+i).value)),m=parseFloat($('#mv').value);if(v.some(isNaN)||isNaN(m)){toast('Enter numbers in every box');return false}
+  const lo=cl(v[7],0,400),hi=cl(v[8],lo+10,600);v[7]=lo;v[8]=hi;for(let i=0;i<7;i++)v[i]=cl(v[i],i==6?0:lo,hi);CAL.bands=v;CAL.mv=cl(m,-60,60);saveCal()}],
+  ['DEFAULTS',()=>{CAL.bands=[40,85,48,125,125,160,160,0,200];saveCal()}],['Cancel']])}
+const cellAt=(x,y)=>cells.findIndex(c=>x>=c.x0&&x<c.x1&&y>=c.y0&&y<c.y1);
+let pt=null;
+cv.addEventListener('pointerdown',e=>{if(pt)clearTimeout(pt.tm);const i=cellAt(e.clientX,e.clientY);pt={i,x:e.clientX,y:e.clientY,done:0,tm:setTimeout(()=>{pt.done=1;
+ if(i==0)setDlg();else if(i==1){pOff=rawP;bOff=rawB;try{localStorage.pOff=pOff;localStorage.bOff=bOff}catch(e){}toast('Attitude zeroed (phone assumed level)')}else if(i==4)navDlg()},600)}});
+cv.addEventListener('pointerup',()=>{if(!pt)return;clearTimeout(pt.tm);if(!pt.done&&pt.i==4)navDlg();pt=null});
+cv.addEventListener('pointermove',e=>{if(pt&&Math.hypot(e.clientX-pt.x,e.clientY-pt.y)>15){clearTimeout(pt.tm);pt=null}});
+// ---------- start ----------
+async function start(){$('#start').style.display='none';
+ try{await Promise.all([window.DeviceMotionEvent&&DeviceMotionEvent.requestPermission&&DeviceMotionEvent.requestPermission(),window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission&&DeviceOrientationEvent.requestPermission()])}catch(e){toast('Motion permission denied')}
+ addEventListener('devicemotion',onMotion);addEventListener('deviceorientationabsolute',onOrient);addEventListener('deviceorientation',onOrient);
+ if(navigator.geolocation)navigator.geolocation.watchPosition(onPos,()=>toast('Location unavailable'),{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+ try{navigator.wakeLock&&await navigator.wakeLock.request('screen')}catch(e){}
+ try{if(!document.fullscreenElement&&document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen()}catch(e){}
+ try{await screen.orientation.lock('landscape')}catch(e){}
+ setTimeout(()=>{if(!S.motion)toast('No motion data: needs a phone/tablet, HTTPS, and permission')},3000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator.wakeLock&&$('#start').style.display==='none')navigator.wakeLock.request('screen').catch(()=>{})});
+$('#go').onclick=start;addEventListener('resize',resize);addEventListener('orientationchange',()=>setTimeout(resize,200));
+resize();requestAnimationFrame(draw);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
